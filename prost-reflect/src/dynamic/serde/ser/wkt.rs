@@ -41,7 +41,6 @@ where
         "google.protobuf.FieldMask" => Some(serialize_field_mask),
         "google.protobuf.ListValue" => Some(serialize_list),
         "google.protobuf.Value" => Some(serialize_value),
-        "google.protobuf.Empty" => Some(serialize_empty),
         _ => {
             debug_assert!(!is_well_known_type(full_name));
             None
@@ -58,6 +57,10 @@ where
     S: Serializer,
 {
     let raw: prost_types::Any = msg.transcode_to().map_err(decode_to_ser_err)?;
+
+    if raw.type_url.is_empty() && raw.value.is_empty() {
+        return serializer.serialize_map(Some(0))?.end();
+    }
 
     let message_name = get_type_url_message_name(&raw.type_url).map_err(Error::custom)?;
 
@@ -274,17 +277,6 @@ where
     }
 
     serializer.serialize_str(&result)
-}
-
-fn serialize_empty<S>(
-    _: &DynamicMessage,
-    serializer: S,
-    _options: &SerializeOptions,
-) -> Result<S::Ok, S::Error>
-where
-    S: Serializer,
-{
-    serializer.collect_map(std::iter::empty::<((), ())>())
 }
 
 fn serialize_value<S>(
