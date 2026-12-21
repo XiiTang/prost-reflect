@@ -169,6 +169,11 @@ where
     where
         E: Error,
     {
+        // A null list is unset, even when its elements are Value or NullValue.
+        if self.0.is_list() {
+            return Ok(None);
+        }
+
         match self.0.kind() {
             Kind::Message(message_desc) if message_desc.full_name() == "google.protobuf.Value" => {
                 make_message(
