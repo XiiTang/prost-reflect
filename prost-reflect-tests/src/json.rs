@@ -1209,6 +1209,94 @@ fn ints_deny_fractional() {
 }
 
 #[test]
+fn ints_allow_quoted_exponent() {
+    let json = json!({
+        "int32": "1e5",
+        "uint32": "2.0",
+        "int64": "-3e2",
+        "uint64": "4.5e1",
+    });
+
+    let value: Scalars = from_json(json, "test.Scalars");
+    assert_eq!(
+        value,
+        Scalars {
+            int32: 100000,
+            uint32: 2,
+            int64: -300,
+            uint64: 45,
+            ..Default::default()
+        }
+    );
+}
+
+#[test]
+fn ints_allow_quoted_limits() {
+    let json = json!({
+        "int64": "-9223372036854775808",
+        "uint64": "18446744073709551615",
+    });
+
+    let value: Scalars = from_json(json, "test.Scalars");
+    assert_eq!(
+        value,
+        Scalars {
+            int64: i64::MIN,
+            uint64: u64::MAX,
+            ..Default::default()
+        }
+    );
+}
+
+#[test]
+#[should_panic(expected = "number too small to fit in target type")]
+fn int64_quoted_out_of_range() {
+    let json = json!({ "int64": "-9223372036854775809" });
+
+    let _: Scalars = from_json(json, "test.Scalars");
+}
+
+#[test]
+#[should_panic(expected = "float value out of range")]
+fn int64_quoted_exponent_inexact() {
+    let json = json!({ "int64": "1e16" });
+
+    let _: Scalars = from_json(json, "test.Scalars");
+}
+
+#[test]
+#[should_panic(expected = "expected integer value")]
+fn ints_deny_quoted_fractional() {
+    let json = json!({ "int64": "0.5" });
+
+    let _: Scalars = from_json(json, "test.Scalars");
+}
+
+#[test]
+#[should_panic(expected = "float value out of range")]
+fn uint64_out_of_range() {
+    let json = r#"{ "uint64": 18446744073709551616 }"#;
+
+    from_json_string_with_options::<Scalars>(json, "test.Scalars", &DeserializeOptions::new());
+}
+
+#[test]
+#[should_panic(expected = "float value out of range")]
+fn int64_out_of_range() {
+    let json = r#"{ "int64": 9223372036854775808.0 }"#;
+
+    from_json_string_with_options::<Scalars>(json, "test.Scalars", &DeserializeOptions::new());
+}
+
+#[test]
+#[should_panic(expected = "float value out of range")]
+fn uint64_quoted_exponent_out_of_range() {
+    let json = json!({ "uint64": "1e536870000" });
+
+    let _: Scalars = from_json(json, "test.Scalars");
+}
+
+#[test]
 fn null_in_oneof() {
     let json = json!({ "oneofNull": null });
 
@@ -1342,6 +1430,14 @@ fn null_repeated_field() {
 #[should_panic(expected = "float value out of range")]
 fn float_out_of_range() {
     let json = json!({ "float": -3.502823e+38 });
+
+    let _: Scalars = from_json(json, "test.Scalars");
+}
+
+#[test]
+#[should_panic(expected = "float value out of range")]
+fn float_quoted_out_of_range() {
+    let json = json!({ "float": "3.502823e+38" });
 
     let _: Scalars = from_json(json, "test.Scalars");
 }
