@@ -241,6 +241,11 @@ impl Visitor<'_> for FloatVisitor {
         E: Error,
     {
         match f32::from_str(v) {
+            // Reject finite values beyond the f32 range, as for unquoted numbers. Values that also
+            // overflow f64, such as "1e400", become infinity, as in the C++ parser.
+            Ok(value) if value.is_infinite() && f64::from_str(v).is_ok_and(f64::is_finite) => {
+                Err(Error::custom("float value out of range"))
+            }
             Ok(value) => Ok(value),
             Err(_) if v == "Infinity" => Ok(f32::INFINITY),
             Err(_) if v == "-Infinity" => Ok(f32::NEG_INFINITY),
@@ -262,7 +267,7 @@ impl Visitor<'_> for Int32Visitor {
     where
         E: Error,
     {
-        v.parse().map_err(Error::custom)
+        parse_int_str(self, v)
     }
 
     #[inline]
@@ -317,7 +322,7 @@ impl Visitor<'_> for Uint32Visitor {
     where
         E: Error,
     {
-        v.parse().map_err(Error::custom)
+        parse_int_str(self, v)
     }
 
     #[inline]
@@ -372,7 +377,7 @@ impl Visitor<'_> for Int64Visitor {
     where
         E: Error,
     {
-        v.parse().map_err(Error::custom)
+        parse_int_str(self, v)
     }
 
     #[inline]
@@ -399,7 +404,8 @@ impl Visitor<'_> for Int64Visitor {
             return Err(Error::custom("expected integer value"));
         }
 
-        if v < (i64::MIN as f64) || v > (i64::MAX as f64) {
+        // i64::MAX as f64 rounds up to 2^63, which is out of range.
+        if v < (i64::MIN as f64) || v >= (i64::MAX as f64) {
             return Err(Error::custom("float value out of range"));
         }
 
@@ -419,7 +425,7 @@ impl Visitor<'_> for Uint64Visitor {
     where
         E: Error,
     {
-        v.parse().map_err(Error::custom)
+        parse_int_str(self, v)
     }
 
     #[inline]
@@ -446,7 +452,8 @@ impl Visitor<'_> for Uint64Visitor {
             return Err(Error::custom("expected integer value"));
         }
 
-        if v < (u64::MIN as f64) || v > (u64::MAX as f64) {
+        // u64::MAX as f64 rounds up to 2^64, which is out of range.
+        if v < (u64::MIN as f64) || v >= (u64::MAX as f64) {
             return Err(Error::custom("float value out of range"));
         }
 
@@ -531,6 +538,32 @@ impl Visitor<'_> for BytesVisitor {
             }
             Err(err) => Err(Error::custom(format!("invalid base64: {err}"))),
         }
+    }
+}
+
+/// Parses an integer from a JSON string. Like the C++ parser, a string in decimal or exponent form,
+/// such as "1e5", is accepted if it is an integer within the range where f64 is exact.
+fn parse_int_str<'de, V, E>(visitor: V, v: &str) -> Result<V::Value, E>
+where
+    V: Visitor<'de>,
+    V::Value: FromStr,
+    <V::Value as FromStr>::Err: fmt::Display,
+    E: Error,
+{
+    const MAX_EXACT_F64: f64 = (1u64 << f64::MANTISSA_DIGITS) as f64;
+
+    let err = match v.parse() {
+        Ok(value) => return Ok(value),
+        Err(err) => err,
+    };
+
+    let is_decimal = v.bytes().any(|b| matches!(b, b'.' | b'e' | b'E'))
+        && v.bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'.' | b'e' | b'E' | b'+' | b'-'));
+    match f64::from_str(v) {
+        Ok(value) if is_decimal && value.abs() <= MAX_EXACT_F64 => visitor.visit_f64(value),
+        Ok(_) if is_decimal => Err(Error::custom("float value out of range")),
+        _ => Err(Error::custom(err)),
     }
 }
 
