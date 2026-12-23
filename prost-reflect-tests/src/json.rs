@@ -14,7 +14,7 @@ use crate::{
     arbitrary,
     proto::{
         contains_group, message_with_oneof, ComplexType, ContainsGroup, MessageWithAliasedEnum,
-        MessageWithOneof, Point, ScalarArrays, Scalars, WellKnownTypes,
+        MessageWithOneof, Point, ScalarArrays, Scalars, ValueArrays, WellKnownTypes,
     },
     test_file_descriptor,
 };
@@ -1336,6 +1336,30 @@ fn null_repeated_field() {
 
     try_from_json_string_with_options(&json, "test.ScalarArrays", &DeserializeOptions::new())
         .unwrap();
+}
+
+#[test]
+fn null_repeated_value_field() {
+    let json = json!({ "values": null, "nulls": null });
+
+    let value: ValueArrays = from_json(json, "test.ValueArrays");
+    assert_eq!(value, ValueArrays::default());
+}
+
+#[test]
+fn null_in_repeated_value_field() {
+    let json = json!({ "values": [null], "nulls": [null] });
+
+    let value: ValueArrays = from_json(json, "test.ValueArrays");
+    assert_eq!(
+        value,
+        ValueArrays {
+            values: vec![prost_types::Value {
+                kind: Some(prost_types::value::Kind::NullValue(0)),
+            }],
+            nulls: vec![0],
+        }
+    );
 }
 
 #[test]
