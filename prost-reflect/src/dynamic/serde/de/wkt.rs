@@ -33,7 +33,6 @@ pub struct GoogleProtobufFieldMaskVisitor;
 pub struct GoogleProtobufListVisitor;
 pub struct GoogleProtobufStructVisitor;
 pub struct GoogleProtobufValueVisitor;
-pub struct GoogleProtobufEmptyVisitor;
 
 impl<'de> Visitor<'de> for GoogleProtobufAnyVisitor<'_> {
     type Value = prost_types::Any;
@@ -48,12 +47,17 @@ impl<'de> Visitor<'de> for GoogleProtobufAnyVisitor<'_> {
     {
         let mut buffered_entries = HashMap::new();
 
-        let type_url = find_field(
+        let type_url = match find_field(
             &mut map,
             &mut buffered_entries,
             "@type",
             PhantomData::<String>,
-        )?;
+        )? {
+            Some(type_url) => type_url,
+            // An empty object is the default Any, which has no type URL.
+            None if buffered_entries.is_empty() => return Ok(prost_types::Any::default()),
+            None => return Err(Error::custom("expected '@type' field")),
+        };
 
         let message_name = get_type_url_message_name(&type_url).map_err(Error::custom)?;
         let message_desc = self
@@ -71,7 +75,8 @@ impl<'de> Visitor<'de> for GoogleProtobufAnyVisitor<'_> {
                     &mut buffered_entries,
                     "value",
                     MessageSeed(&message_desc, self.1),
-                )?,
+                )?
+                .ok_or_else(|| Error::custom("expected 'value' field"))?,
             };
 
             if self.1.deny_unknown_fields {
@@ -347,42 +352,23 @@ impl<'de> Visitor<'de> for GoogleProtobufValueVisitor {
     }
 }
 
-impl<'de> Visitor<'de> for GoogleProtobufEmptyVisitor {
-    type Value = ();
-
-    fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
-    where
-        A: MapAccess<'de>,
-    {
-        if map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {
-            return Err(Error::custom("unexpected value in map"));
-        }
-
-        Ok(())
-    }
-
-    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "an empty map")
-    }
-}
-
 fn find_field<'de, A, D>(
     map: &mut A,
     buffered_entries: &mut HashMap<Cow<str>, serde_value::Value>,
     expected: &str,
     value_seed: D,
-) -> Result<D::Value, A::Error>
+) -> Result<Option<D::Value>, A::Error>
 where
     A: MapAccess<'de>,
     D: DeserializeSeed<'de>,
 {
     loop {
         match map.next_key::<Cow<str>>()? {
-            Some(key) if key == expected => return map.next_value_seed(value_seed),
+            Some(key) if key == expected => return map.next_value_seed(value_seed).map(Some),
             Some(key) => {
                 buffered_entries.insert(key, map.next_value()?);
             }
-            None => return Err(Error::custom(format!("expected '{expected}' field"))),
+            None => return Ok(None),
         }
     }
 }

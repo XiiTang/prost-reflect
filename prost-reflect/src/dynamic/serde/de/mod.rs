@@ -68,9 +68,6 @@ where
         "google.protobuf.Value" => deserializer
             .deserialize_any(wkt::GoogleProtobufValueVisitor)
             .and_then(|value| make_message(desc, value)),
-        "google.protobuf.Empty" => deserializer
-            .deserialize_map(wkt::GoogleProtobufEmptyVisitor)
-            .and_then(|empty| make_message(desc, empty)),
         _ => deserializer.deserialize_map(kind::MessageVisitor(desc, options)),
     }
 }

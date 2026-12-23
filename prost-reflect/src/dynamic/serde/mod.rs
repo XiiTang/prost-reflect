@@ -281,7 +281,6 @@ fn is_well_known_type(full_name: &str) -> bool {
             | "google.protobuf.FieldMask"
             | "google.protobuf.ListValue"
             | "google.protobuf.Value"
-            | "google.protobuf.Empty"
     )
 }
 

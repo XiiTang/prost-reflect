@@ -1124,6 +1124,79 @@ fn deserialize_any_custom_type_url() {
 }
 
 #[test]
+fn serialize_any_default() {
+    let json = wkt_to_json(&prost_types::Any::default(), "google.protobuf.Any");
+
+    assert_eq!(json, json!({}));
+}
+
+#[test]
+#[should_panic(expected = "unsupported type url ''")]
+fn serialize_any_empty_type_url_with_value() {
+    wkt_to_json(
+        &prost_types::Any {
+            type_url: String::new(),
+            value: vec![1],
+        },
+        "google.protobuf.Any",
+    );
+}
+
+#[test]
+fn deserialize_any_default() {
+    let value: prost_types::Any = from_json(json!({}), "google.protobuf.Any");
+
+    assert_eq!(value, prost_types::Any::default());
+}
+
+#[test]
+#[should_panic(expected = "expected '@type' field")]
+fn deserialize_any_missing_type() {
+    from_json::<prost_types::Any>(
+        json!({
+            "longitude": 1,
+        }),
+        "google.protobuf.Any",
+    );
+}
+
+#[test]
+fn serialize_any_empty() {
+    let json = wkt_to_json(
+        &prost_types::Any {
+            type_url: "type.googleapis.com/google.protobuf.Empty".to_owned(),
+            value: vec![],
+        },
+        "google.protobuf.Any",
+    );
+
+    assert_eq!(
+        json,
+        json!({
+            "@type": "type.googleapis.com/google.protobuf.Empty",
+        })
+    );
+}
+
+#[test]
+fn deserialize_any_empty() {
+    let value: prost_types::Any = from_json(
+        json!({
+            "@type": "type.googleapis.com/google.protobuf.Empty",
+        }),
+        "google.protobuf.Any",
+    );
+
+    assert_eq!(
+        value,
+        prost_types::Any {
+            type_url: "type.googleapis.com/google.protobuf.Empty".to_owned(),
+            value: vec![],
+        }
+    );
+}
+
+#[test]
 fn deserialize_duration_fraction_digits() {
     let value: prost_types::Duration = from_json(json!("1.00034s"), "google.protobuf.Duration");
 
