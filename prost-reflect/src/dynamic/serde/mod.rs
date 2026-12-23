@@ -290,6 +290,10 @@ fn check_duration(duration: &prost_types::Duration) -> Result<(), &'static str> 
         || duration.nanos.unsigned_abs() > MAX_DURATION_NANOS
     {
         Err("duration out of range")
+    } else if (duration.seconds < 0 && duration.nanos > 0)
+        || (duration.seconds > 0 && duration.nanos < 0)
+    {
+        Err("duration seconds and nanos have different signs")
     } else {
         Ok(())
     }
@@ -298,6 +302,8 @@ fn check_duration(duration: &prost_types::Duration) -> Result<(), &'static str> 
 fn check_timestamp(timestamp: &prost_types::Timestamp) -> Result<(), &'static str> {
     if timestamp.seconds < MIN_TIMESTAMP_SECONDS || MAX_TIMESTAMP_SECONDS < timestamp.seconds {
         Err("timestamp out of range")
+    } else if timestamp.nanos < 0 || timestamp.nanos as u32 > MAX_DURATION_NANOS {
+        Err("timestamp nanos out of range")
     } else {
         Ok(())
     }

@@ -166,6 +166,15 @@ impl Visitor<'_> for GoogleProtobufDurationVisitor {
     where
         E: Error,
     {
+        if let Some((_, fraction)) = v.split_once('.') {
+            let digits = fraction.bytes().take_while(u8::is_ascii_digit).take(10);
+            if digits.count() > 9 {
+                return Err(Error::custom(
+                    "invalid duration: more than nine fractional digits",
+                ));
+            }
+        }
+
         let duration: prost_types::Duration = v.parse().map_err(Error::custom)?;
 
         check_duration(&duration).map_err(Error::custom)?;
@@ -404,6 +413,11 @@ fn validate_strict_rfc3339(v: &str) -> Result<(), String> {
         p.next_if_eq(&c).is_some()
     }
 
+    // Timestamps use smeared leap seconds, so there is no second 60.
+    fn pop_seconds(bytes: &mut Peekable<Bytes>) -> bool {
+        bytes.next_if(|b| (b'0'..=b'5').contains(b)).is_some() && pop_digit(bytes)
+    }
+
     fn fmt_next(p: &mut Peekable<Bytes>) -> String {
         match p.peek() {
             Some(&ch) => format!("'{}'", ascii::escape_default(ch)),
@@ -433,16 +447,24 @@ fn validate_strict_rfc3339(v: &str) -> Result<(), String> {
         && pop_char(&mut v, b':')
         && pop_digits(&mut v, 2)
         && pop_char(&mut v, b':')
-        && pop_digits(&mut v, 2))
+        && pop_seconds(&mut v))
     {
         return Err("invalid rfc3339 timestamp: invalid time".to_owned());
     }
 
     if pop_char(&mut v, b'.') {
-        if !pop_digit(&mut v) {
+        let mut digits = 0;
+        while pop_digit(&mut v) {
+            digits += 1;
+            if digits > 9 {
+                return Err(
+                    "invalid rfc3339 timestamp: more than nine fractional digits".to_owned(),
+                );
+            }
+        }
+        if digits == 0 {
             return Err("invalid rfc3339 timestamp: empty fractional seconds".to_owned());
         }
-        while pop_digit(&mut v) {}
     }
 
     if v.next_if(|&ch| ch == b'+' || ch == b'-').is_some() {
@@ -481,7 +503,10 @@ mod tests {
             };
         }
 
-        case!("1972-06-30T23:59:60Z" => Ok);
+        case!("1972-06-30T23:59:59Z" => Ok);
+        case!("1972-06-30T23:59:60Z" => Err("invalid rfc3339 timestamp: invalid time"));
+        case!("2019-03-26T14:00:00.123456789Z" => Ok);
+        case!("2019-03-26T14:00:00.1234567890Z" => Err("invalid rfc3339 timestamp: more than nine fractional digits"));
         case!("2019-03-26T14:00:00.9Z" => Ok);
         case!("2019-03-26T14:00:00.4999Z" => Ok);
         case!("2019-03-26T14:00:00.4999+10:00" => Ok);

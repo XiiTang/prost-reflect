@@ -1412,6 +1412,87 @@ fn deserialize_timestamp_seconds_out_of_range() {
 }
 
 #[test]
+#[should_panic(expected = "timestamp nanos out of range")]
+fn serialize_timestamp_negative_nanos() {
+    to_json(&WellKnownTypes {
+        timestamp: Some(prost_types::Timestamp {
+            seconds: 5000,
+            nanos: -1,
+        }),
+        ..Default::default()
+    });
+}
+
+#[test]
+#[should_panic(expected = "timestamp nanos out of range")]
+fn serialize_timestamp_nanos_too_large() {
+    to_json(&WellKnownTypes {
+        timestamp: Some(prost_types::Timestamp {
+            seconds: 5000,
+            nanos: 1_000_000_000,
+        }),
+        ..Default::default()
+    });
+}
+
+#[test]
+fn serialize_duration_negative_nanos_only() {
+    assert_eq!(
+        to_json(&prost_types::Duration {
+            seconds: 0,
+            nanos: -1,
+        }),
+        json!("-0.000000001s"),
+    );
+}
+
+#[test]
+#[should_panic(expected = "duration seconds and nanos have different signs")]
+fn serialize_duration_negative_nanos() {
+    to_json(&WellKnownTypes {
+        duration: Some(prost_types::Duration {
+            seconds: 1,
+            nanos: -1,
+        }),
+        ..Default::default()
+    });
+}
+
+#[test]
+#[should_panic(expected = "duration seconds and nanos have different signs")]
+fn serialize_duration_negative_seconds() {
+    to_json(&WellKnownTypes {
+        duration: Some(prost_types::Duration {
+            seconds: -1,
+            nanos: 1,
+        }),
+        ..Default::default()
+    });
+}
+
+#[test]
+#[should_panic(expected = "invalid rfc3339 timestamp: invalid time")]
+fn deserialize_timestamp_second_60() {
+    let _: prost_types::Timestamp =
+        from_json(json!("1970-01-01T00:00:60Z"), "google.protobuf.Timestamp");
+}
+
+#[test]
+#[should_panic(expected = "invalid rfc3339 timestamp: more than nine fractional digits")]
+fn deserialize_timestamp_too_many_fraction_digits() {
+    let _: prost_types::Timestamp = from_json(
+        json!("1970-01-01T00:00:00.1234567890Z"),
+        "google.protobuf.Timestamp",
+    );
+}
+
+#[test]
+#[should_panic(expected = "invalid duration: more than nine fractional digits")]
+fn deserialize_duration_too_many_fraction_digits() {
+    from_json::<prost_types::Duration>(json!("1.1234567890s"), "google.protobuf.Duration");
+}
+
+#[test]
 fn roundtrip_group() {
     roundtrip_json(&ContainsGroup {
         requiredgroup: Some(contains_group::RequiredGroup {
