@@ -31,6 +31,7 @@ impl DescriptorPoolInner {
         offsets: DescriptorPoolOffsets,
         files: &[FileDescriptorProto],
     ) -> Result<(), DescriptorError> {
+        self.check_import_cycles(offsets.file)?;
         let mut visitor = ResolveVisitor {
             pool: self,
             errors: vec![],
@@ -41,6 +42,66 @@ impl DescriptorPoolInner {
         } else {
             Err(DescriptorError::new(visitor.errors))
         }
+    }
+
+    fn check_import_cycles(&self, first: FileIndex) -> Result<(), DescriptorError> {
+        #[derive(Clone, Copy)]
+        enum State {
+            Unseen,
+            Visiting,
+            Done,
+        }
+
+        // Existing files cannot import a newly added file. Walk only the new
+        // files, keeping the active path off the call stack even for deep imports.
+        let mut states = vec![State::Unseen; self.files.len() - first as usize];
+        let imports =
+            |index: FileIndex| self.files[index as usize].raw.dependency.iter().enumerate();
+        let mut stack = Vec::new();
+        for root in first..to_index(self.files.len()) {
+            if matches!(states[(root - first) as usize], State::Done) {
+                continue;
+            }
+            states[(root - first) as usize] = State::Visiting;
+            stack.push((root, imports(root)));
+            while let Some((file, dependencies)) = stack.last_mut() {
+                let file = *file;
+                let Some((position, name)) = dependencies.next() else {
+                    states[(file - first) as usize] = State::Done;
+                    stack.pop();
+                    continue;
+                };
+                let Some(&target) = self.file_names.get(name.as_str()) else {
+                    // visit_file reports missing imports.
+                    continue;
+                };
+                if target < first {
+                    continue;
+                }
+                let state = &mut states[(target - first) as usize];
+                match state {
+                    State::Done => {}
+                    State::Visiting => {
+                        return Err(DescriptorError::new(vec![
+                            DescriptorErrorKind::ImportCycle {
+                                name: name.clone(),
+                                found: Label::new(
+                                    &self.files,
+                                    "cycle closes here",
+                                    file,
+                                    Box::new([tag::file::DEPENDENCY, position as i32]),
+                                ),
+                            },
+                        ]))
+                    }
+                    State::Unseen => {
+                        *state = State::Visiting;
+                        stack.push((target, imports(target)));
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -53,6 +114,7 @@ impl Visitor for ResolveVisitor<'_> {
     fn visit_file(&mut self, path: &[i32], index: FileIndex, file: &FileDescriptorProto) {
         let mut transitive_dependencies = HashSet::with_capacity(file.dependency.len() + 1);
         transitive_dependencies.insert(index);
+        let mut pending = Vec::new();
 
         for (i, dependency) in file.dependency.iter().enumerate() {
             if let Some(&dependency_index) = self.pool.file_names.get(dependency.as_str()) {
@@ -60,8 +122,9 @@ impl Visitor for ResolveVisitor<'_> {
                     .dependencies
                     .push(dependency_index);
 
-                transitive_dependencies.insert(dependency_index);
-                self.resolve_public_dependencies(&mut transitive_dependencies, dependency_index);
+                if transitive_dependencies.insert(dependency_index) {
+                    pending.push(dependency_index);
+                }
             } else {
                 self.errors.push(DescriptorErrorKind::FileNotFound {
                     name: dependency.clone(),
@@ -72,6 +135,22 @@ impl Visitor for ResolveVisitor<'_> {
                         join_path(path, &[tag::file::DEPENDENCY, i as i32]),
                     ),
                 });
+            }
+        }
+
+        while let Some(import) = pending.pop() {
+            let raw = &self.pool.files[import as usize].raw;
+            for &public in &raw.public_dependency {
+                // visit_file reports invalid indices and missing imports.
+                if let Some(&target) = raw
+                    .dependency
+                    .get(public as usize)
+                    .and_then(|name| self.pool.file_names.get(name.as_str()))
+                {
+                    if transitive_dependencies.insert(target) {
+                        pending.push(target);
+                    }
+                }
             }
         }
 
@@ -419,20 +498,6 @@ impl Visitor for ResolveVisitor<'_> {
 }
 
 impl ResolveVisitor<'_> {
-    fn resolve_public_dependencies(&self, dependencies: &mut HashSet<FileIndex>, index: FileIndex) {
-        let file = &self.pool.files[index as usize];
-
-        for (i, dependency) in file.raw.dependency.iter().enumerate() {
-            if let Some(&dependency_index) = self.pool.file_names.get(dependency.as_str()) {
-                if file.raw.public_dependency.contains(&(i as i32))
-                    && !dependencies.insert(dependency_index)
-                {
-                    self.resolve_public_dependencies(dependencies, dependency_index);
-                }
-            }
-        }
-    }
-
     fn check_field_number(
         &mut self,
         message: MessageIndex,

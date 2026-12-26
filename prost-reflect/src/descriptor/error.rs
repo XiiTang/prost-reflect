@@ -28,6 +28,10 @@ pub(super) enum DescriptorErrorKind {
         name: String,
         found: Label,
     },
+    ImportCycle {
+        name: String,
+        found: Label,
+    },
     InvalidImportIndex,
     InvalidOneofIndex,
     DuplicateName {
@@ -311,7 +315,8 @@ impl DescriptorErrorKind {
             DescriptorErrorKind::MissingRequiredField { label } => Some(label),
             DescriptorErrorKind::UnknownSyntax { found, .. } => Some(found),
             DescriptorErrorKind::DuplicateFileName { .. } => None,
-            DescriptorErrorKind::FileNotFound { found, .. } => Some(found),
+            DescriptorErrorKind::FileNotFound { found, .. }
+            | DescriptorErrorKind::ImportCycle { found, .. } => Some(found),
             DescriptorErrorKind::InvalidImportIndex => None,
             DescriptorErrorKind::InvalidOneofIndex => None,
             DescriptorErrorKind::DuplicateName { second, .. } => Some(second),
@@ -350,7 +355,8 @@ impl DescriptorErrorKind {
                 found.resolve_span(file, source);
             }
             DescriptorErrorKind::DuplicateFileName { .. } => {}
-            DescriptorErrorKind::FileNotFound { found, .. } => {
+            DescriptorErrorKind::FileNotFound { found, .. }
+            | DescriptorErrorKind::ImportCycle { found, .. } => {
                 found.resolve_span(file, source);
             }
             DescriptorErrorKind::InvalidImportIndex => {}
@@ -458,6 +464,9 @@ impl fmt::Display for DescriptorErrorKind {
             }
             DescriptorErrorKind::FileNotFound { name, .. } => {
                 write!(f, "imported file '{name}' has not been added")
+            }
+            DescriptorErrorKind::ImportCycle { name, .. } => {
+                write!(f, "import of '{name}' creates an import cycle")
             }
             DescriptorErrorKind::InvalidImportIndex => {
                 write!(f, "invalid import index")
@@ -621,7 +630,9 @@ impl miette::Diagnostic for DescriptorErrorKind {
                 Some(Box::new("valid values are 'proto2' and 'proto3'"))
             }
             DescriptorErrorKind::DuplicateFileName { .. } => None,
-            DescriptorErrorKind::FileNotFound { .. } => None,
+            DescriptorErrorKind::FileNotFound { .. } | DescriptorErrorKind::ImportCycle { .. } => {
+                None
+            }
             DescriptorErrorKind::InvalidImportIndex => None,
             DescriptorErrorKind::InvalidOneofIndex => None,
             DescriptorErrorKind::DuplicateName { .. } => None,
@@ -678,7 +689,8 @@ impl miette::Diagnostic for DescriptorErrorKind {
                 spans.extend(defined.to_span());
             }
             DescriptorErrorKind::DuplicateFileName { .. } => {}
-            DescriptorErrorKind::FileNotFound { found, .. } => {
+            DescriptorErrorKind::FileNotFound { found, .. }
+            | DescriptorErrorKind::ImportCycle { found, .. } => {
                 spans.extend(found.to_span());
             }
             DescriptorErrorKind::InvalidImportIndex => {}
