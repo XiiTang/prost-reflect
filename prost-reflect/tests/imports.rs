@@ -89,3 +89,53 @@ fn shared_public_imports() {
         .add_file_descriptor_protos(files)
         .unwrap();
 }
+
+#[test]
+fn rollback_preserves_existing_extensions() {
+    use prost_types::{
+        descriptor_proto::ExtensionRange,
+        field_descriptor_proto::{Label, Type},
+        FieldDescriptorProto,
+    };
+
+    let mut base = file("base.proto", &[], &[]);
+    base.syntax = Some("proto2".into());
+    base.message_type.push(DescriptorProto {
+        name: Some("M".into()),
+        extension_range: vec![ExtensionRange {
+            start: Some(100),
+            end: Some(200),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    base.extension = [100, 101]
+        .into_iter()
+        .map(|number| FieldDescriptorProto {
+            name: Some(format!("ext_{number}")),
+            extendee: Some(".M".into()),
+            number: Some(number),
+            label: Some(Label::Optional as i32),
+            r#type: Some(Type::Int32 as i32),
+            ..Default::default()
+        })
+        .collect();
+
+    let mut pool = DescriptorPool::new();
+    pool.add_file_descriptor_proto(base).unwrap();
+    let check = |pool: &DescriptorPool| {
+        let message = pool.get_message_by_name("M").unwrap();
+        assert_eq!(message.get_extension(100).unwrap().name(), "ext_100");
+        assert_eq!(message.get_extension(101).unwrap().name(), "ext_101");
+    };
+    check(&pool);
+    let bytes = FileDescriptorSet {
+        file: vec![file("cycle.proto", &["cycle.proto"], &[0])],
+    }
+    .encode_to_vec();
+    let error = pool
+        .decode_file_descriptor_set(bytes.as_slice())
+        .unwrap_err();
+    assert!(error.to_string().contains("import cycle"));
+    check(&pool);
+}
